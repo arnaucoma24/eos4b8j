@@ -3,6 +3,7 @@ import requests
 import urllib
 import sys
 import csv
+import time
 
 # Input Parameters
 
@@ -13,13 +14,38 @@ db     = 'GDBChEMBL'
 nnc    = '100'
 
 
+# The search runs on the gdb.tools web service, which sometimes stalls for a minute or
+# more. Without a retry, one slow answer aborted the whole input file (hours of work on
+# large files). Retry timeouts, connection errors and 5xx answers, with a short pause.
+# A 5xx that persists is returned as before (that molecule gets an empty row); if the
+# service never answers at all, fail loudly rather than write empty rows.
+ATTEMPTS = 8
+TIMEOUT = 60  # seconds per request
+PAUSE = 10    # seconds between attempts
+
+
+def get(url):
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            r = requests.get(url, timeout=TIMEOUT)
+            if r.status_code < 500 or attempt == ATTEMPTS:
+                return r
+            error = f"HTTP {r.status_code}"
+        except (requests.Timeout, requests.ConnectionError) as e:
+            error = f"{type(e).__name__}: {e}"
+            if attempt == ATTEMPTS:
+                raise RuntimeError(f"gdb.tools did not answer after {ATTEMPTS} attempts ({error})") from e
+        print(f"attempt {attempt}/{ATTEMPTS} failed ({error}); retrying in {PAUSE} s", file=sys.stderr)
+        time.sleep(PAUSE)
+
+
 data = []
 for input_smiles in Lines:
     input_smiles = input_smiles.strip() 
     url_encoded_smiles = urllib.parse.quote(input_smiles)
 
     url = 'https://gdb-chembl-simsearch.gdb.tools/search?smi=' + url_encoded_smiles +  '&fp=' + fp + '&db=' + db + '&nnc=' + nnc
-    r = requests.get(url, timeout = 60)
+    r = get(url)
 
     if r.status_code != 200:
         data += [[[], []]]
