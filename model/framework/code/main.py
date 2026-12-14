@@ -16,17 +16,15 @@ nnc    = '100'
 
 # The search runs on the gdb.tools web service, which sometimes stalls for a minute or
 # more. Without a retry, one slow answer aborted the whole input file (hours of work on
-# large files). Retry timeouts, connection errors and 5xx answers with a growing pause.
+# large files). Retry timeouts, connection errors and 5xx answers, with a short pause.
 # A 5xx that persists is returned as before (that molecule gets an empty row); if the
 # service never answers at all, fail loudly rather than write empty rows.
 ATTEMPTS = 8
 TIMEOUT = 60  # seconds per request
-PAUSE = 10    # first pause in seconds, doubled after each failure, at most MAX_PAUSE
-MAX_PAUSE = 300
+PAUSE = 10    # seconds between attempts
 
 
 def get(url):
-    pause = PAUSE
     for attempt in range(1, ATTEMPTS + 1):
         try:
             r = requests.get(url, timeout=TIMEOUT)
@@ -37,9 +35,8 @@ def get(url):
             error = f"{type(e).__name__}: {e}"
             if attempt == ATTEMPTS:
                 raise RuntimeError(f"gdb.tools did not answer after {ATTEMPTS} attempts ({error})") from e
-        print(f"attempt {attempt}/{ATTEMPTS} failed ({error}); retrying in {pause} s", file=sys.stderr)
-        time.sleep(pause)
-        pause = min(pause * 2, MAX_PAUSE)
+        print(f"attempt {attempt}/{ATTEMPTS} failed ({error}); retrying in {PAUSE} s", file=sys.stderr)
+        time.sleep(PAUSE)
 
 
 data = []
